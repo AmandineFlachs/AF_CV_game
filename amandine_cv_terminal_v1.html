@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FLACHS_OS v2026 — ACCESS TERMINAL</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=VT323&display=swap');
+
+  :root {
+    --green: #00ff41;
+    --dim-green: #00aa2a;
+    --dark-green: #003311;
+    --bg: #0a0a0a;
+    --panel: #0d1a0d;
+    --amber: #ffb000;
+    --cyan: #00ffff;
+    --red: #ff2244;
+    --white: #e0ffe0;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--green);
+    font-family: 'Share Tech Mono', monospace;
+    min-height: 100vh;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Scanlines overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* CRT vignette */
+  body::after {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,0.8) 100%);
+    pointer-events: none;
+    z-index: 9998;
+  }
+
+  #matrix-bg {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    opacity: 0.04;
+    z-index: 0;
+    font-size: 14px;
+    line-height: 1.4;
+    overflow: hidden;
+    color: var(--green);
+    pointer-events: none;
+  }
+
+  #terminal {
+    position: relative;
+    z-index: 10;
+    max-width: 900px;
+    margin: 0 auto;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding: 0 8px;
+  }
+
+  #header {
+    border-bottom: 1px solid var(--dim-green);
+    padding: 10px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .header-title {
+    font-family: 'VT323', monospace;
+    font-size: 22px;
+    color: var(--amber);
+    text-shadow: 0 0 10px var(--amber);
+    letter-spacing: 3px;
+  }
+
+  .header-status {
+    font-size: 11px;
+    color: var(--dim-green);
+  }
+
+  .blink { animation: blink 1s step-end infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  #output {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 0;
+    scroll-behavior: smooth;
+  }
+
+  #output::-webkit-scrollbar { width: 4px; }
+  #output::-webkit-scrollbar-track { background: #000; }
+  #output::-webkit-scrollbar-thumb { background: var(--dim-green); }
+
+  .line {
+    padding: 2px 0;
+    line-height: 1.6;
+    font-size: 14px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .line.prompt { color: var(--green); }
+  .line.system { color: var(--dim-green); }
+  .line.info { color: var(--cyan); }
+  .line.highlight { color: var(--amber); }
+  .line.success { color: #44ff88; }
+  .line.error { color: var(--red); }
+  .line.title {
+    color: var(--amber);
+    font-family: 'VT323', monospace;
+    font-size: 20px;
+    text-shadow: 0 0 8px var(--amber);
+  }
+  .line.data { color: var(--white); }
+  .line.separator { color: var(--dark-green); }
+  .line.award { color: #ffdd44; }
+  .line.cmd-echo { color: var(--green); opacity: 0.7; }
+
+  #input-area {
+    border-top: 1px solid var(--dim-green);
+    padding: 10px 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .prompt-label {
+    color: var(--amber);
+    font-size: 14px;
+    white-space: nowrap;
+    text-shadow: 0 0 6px var(--amber);
+  }
+
+  #cmd-input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--green);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 14px;
+    caret-color: var(--green);
+  }
+
+  .hint-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 0 2px;
+    border-top: 1px solid #001a00;
+  }
+
+  .hint {
+    background: #001800;
+    border: 1px solid var(--dim-green);
+    color: var(--dim-green);
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: 'Share Tech Mono', monospace;
+  }
+  .hint:hover {
+    background: var(--dark-green);
+    color: var(--green);
+    border-color: var(--green);
+    text-shadow: 0 0 4px var(--green);
+  }
+
+  /* Progress bar */
+  .progress-bar {
+    height: 6px;
+    background: #001800;
+    border: 1px solid var(--dim-green);
+    margin: 4px 0;
+    position: relative;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    transition: width 0.8s ease;
+  }
+
+  .tag {
+    display: inline;
+    background: #001a00;
+    border: 1px solid var(--dim-green);
+    padding: 1px 6px;
+    font-size: 11px;
+    margin: 2px;
+    color: var(--cyan);
+  }
+</style>
+</head>
+<body>
+
+<div id="matrix-bg"></div>
+
+<div id="terminal">
+  <div id="header">
+    <div class="header-title">▌FLACHS_OS v2026.02</div>
+    <div class="header-status">
+      <span id="clock"></span> &nbsp;|&nbsp; NODE: LONDON-UK &nbsp;|&nbsp; UPTIME: <span id="uptime">0s</span>
+    </div>
+  </div>
+
+  <div id="output"></div>
+
+  <div id="input-area">
+    <span class="prompt-label">guest@flachs:~$</span>
+    <input id="cmd-input" type="text" autofocus autocomplete="off" spellcheck="false" placeholder="type a command...">
+  </div>
+
+  <div class="hint-bar" id="hints">
+    <span class="hint" onclick="run('help')">help</span>
+    <span class="hint" onclick="run('whoami')">whoami</span>
+    <span class="hint" onclick="run('ls')">ls</span>
+    <span class="hint" onclick="run('skills')">skills</span>
+    <span class="hint" onclick="run('experience')">experience</span>
+    <span class="hint" onclick="run('achievements')">achievements</span>
+    <span class="hint" onclick="run('contact')">contact</span>
+    <span class="hint" onclick="run('hack')">hack</span>
+  </div>
+</div>
+
+<script>
+// ─── DATA ───────────────────────────────────────────────────────────────────
+const data = {
+  whoami: [
+    { t:'title', v:'▌ SUBJECT FILE: AMANDINE FLACHS' },
+    { t:'separator', v:'━'.repeat(52) },
+    { t:'data', v:'  CLASSIFICATION : Deep Tech Operator' },
+    { t:'data', v:'  ROLE           : Former AI Startup Co-Founder' },
+    { t:'data', v:'  LOCATION       : London, UK' },
+    { t:'data', v:'  STATUS         : Active — Independent Consultant' },
+    { t:'separator', v:'' },
+    { t:'info', v:'  CORE DIRECTIVES:' },
+    { t:'data', v:'  ► Aligns technical & non-technical teams' },
+    { t:'data', v:'  ► Designs 0-to-1 operational infrastructure' },
+    { t:'data', v:'  ► Drives GTM strategy from prototype → launch' },
+    { t:'separator', v:'━'.repeat(52) },
+  ],
+
+  ls: [
+    { t:'system', v:'Mounted directories in /amandine/:' },
+    { t:'separator', v:'' },
+    { t:'highlight', v:'  drwxr-xr-x  skills/' },
+    { t:'highlight', v:'  drwxr-xr-x  experience/' },
+    { t:'highlight', v:'  drwxr-xr-x  achievements/' },
+    { t:'highlight', v:'  drwxr-xr-x  education/' },
+    { t:'highlight', v:'  -rw-r--r--  contact.txt' },
+    { t:'separator', v:'' },
+    { t:'system', v:'Type the directory name to explore.' },
+  ],
+
+  skills: [
+    { t:'title', v:'▌ SKILL MATRIX' },
+    { t:'separator', v:'━'.repeat(52) },
+    { t:'info', v:'  ■ AI / LLM STACK' },
+    { t:'data', v:'    Claude · ChatGPT · Copilot · Llama · Mistral' },
+    { t:'data', v:'    Phi · Qwen · IBM Granite · Cohere · gpt-oss' },
+    { t:'separator', v:'' },
+    { t:'info', v:'  ■ IMAGE GENERATION' },
+    { t:'data', v:'    Flux.1 · RunwayML · Stable Diffusion · Firefly' },
+    { t:'separator', v:'' },
+    { t:'info', v:'  ■ AI DEVELOPMENT' },
+    { t:'data', v:'    Prompt Engineering · RAG · Hallucination Mitigations' },
+    { t:'data', v:'    LLM UIs (Gradio, Streamlit) · Local Model Setup' },
+    { t:'separator', v:'' },
+    { t:'info', v:'  ■ DEV & AUTOMATION' },
+    { t:'data', v:'    Python · HTML · CSS · Zapier · Airtable' },
+    { t:'separator', v:'' },
+    { t:'info', v:'  ■ PLATFORMS' },
+    { t:'data', v:'    Nvidia AI Workbench · IBM watsonx' },
+    { t:'data', v:'    Amazon PartyRock · AMD Accelerator Cloud' },
+    { t:'separator', v:'' },
+    { t:'info', v:'  ■ PROJECT & OPERATIONS' },
+    { t:'data', v:'    Airtable · Notion · Monday · Jira · Advanced Excel' },
+    { t:'separator', v:'━'.repeat(52) },
+  ],
+
+  experience: [
+    { t:'title', v:'▌ EMPLOYMENT LOG — CHRONOLOGICAL SCAN' },
+    { t:'separator', v:'━'.repeat(52) },
+
+    { t:'highlight', v:'  [2023 → NOW]  INDEPENDENT CONSULTANT' },
+    { t:'data', v:'  Cross-functional growth & product-ops for tech startups.' },
+    { t:'data', v:'  Assessed 500+ Innovate UK grant applications.' },
+    { t:'data', v:'  Clients: Cambrian Robotics · AI Forge · Birkbeck Uni' },
+    { t:'separator', v:'' },
+
+    { t:'highlight', v:'  [2022]  HEAD OF PRODUCT, GROWTH & IR — POOL DATA' },
+    { t:'data', v:'  Built Growth & Product functions 0→launch.' },
+    { t:'data', v:'  Closed $3.7M seed round · Launched MVP on schedule.' },
+    { t:'data', v:'  Onboarded CGO, CMO & key contractors.' },
+    { t:'separator', v:'' },
+
+    { t:'highlight', v:'  [2019–2022]  CO-FOUNDER — WILDMETA (RL/ML)' },
+    { t:'data', v:'  ML startup: RL agents that play games like humans.' },
+    { t:'data', v:'  "Ones to Watch 2021" · Nvidia Inception · MS for Startups' },
+    { t:'data', v:'  Executed B2C→B2B pivot · 50+ studio discovery calls.' },
+    { t:'separator', v:'' },
+
+    { t:'highlight', v:'  [2018–2019]  COMMUNITY & COMMS — STREAMR' },
+    { t:'data', v:'  Built community function from scratch for IoT protocol.' },
+    { t:'data', v:'  Launched $2M $DATA Community Fund.' },
+    { t:'data', v:'  Led NYC international product launch + EU roadshow.' },
+    { t:'separator', v:'' },
+
+    { t:'highlight', v:'  [2017]  COMMUNITY MGR — GOLEM (Decentralised Compute)' },
+    { t:'highlight', v:'  [2015–2017]  CONSULTANT — REALITIES CENTRE / VIRTUAL UMBRELLA' },
+    { t:'highlight', v:'  [2013–2015]  INTL MARKETING — TECHVIZ (VR/CAD, Paris)' },
+    { t:'highlight', v:'  [2010–2013]  MARKETING & STRATEGY — VIZION\'R (Media, Paris)' },
+    { t:'separator', v:'━'.repeat(52) },
+  ],
+
+  achievements: [
+    { t:'title', v:'▌ COMPETITION WINS — THREAT LEVEL: IMPRESSIVE' },
+    { t:'separator', v:'━'.repeat(52) },
+    { t:'award', v:'  🏆 2026  ARM AI DEVELOPER CHALLENGE — TOP 3' },
+    { t:'data', v:'       Pocket Garden: multi-agent system, 3 models on Raspberry Pis' },
+    { t:'separator', v:'' },
+    { t:'award', v:'  🥇 2025  OPENAI OPEN MODEL HACKATHON — WILDCARD 1ST' },
+    { t:'data', v:'       bota: Dota 2 agent powered by gpt-oss-20b + vLLM' },
+    { t:'separator', v:'' },
+    { t:'award', v:'  🥇 2024  AMD PERVASIVE AI CONTEST — 1ST PLACE' },
+    { t:'data', v:'       Mather: Mistral-7B fine-tune trained on 8x AMD MI210' },
+    { t:'separator', v:'' },
+    { t:'award', v:'  🥉 2024  IBM CALL FOR CODE GLOBAL — 2ND RUNNER UP' },
+    { t:'data', v:'       T-chai: AI homework tutor on watsonx.ai + IBM Granite' },
+    { t:'separator', v:'' },
+    { t:'award', v:'  🏅 2023  IBM CALL FOR CODE GLOBAL — ROUND 2 WINNER' },
+    { t:'data', v:'       Battery Spotter: CV system detecting batteries on conveyor belt' },
+    { t:'separator', v:'━'.repeat(52) },
+    { t:'success', v:'  ADDITIONAL ROLES:' },
+    { t:'data', v:'  ► Innovate UK Grant Assessor (2018→now)' },
+    { t:'data', v:'  ► VC Scout @ Backed VC (2019–2022)' },
+    { t:'data', v:'  ► Startup Accelerator Mentor (2021–2025)' },
+    { t:'data', v:'  ► Host: "Entrepreneurs Playing Game" podcast' },
+  ],
+
+  education: [
+    { t:'title', v:'▌ EDUCATION & CERTIFICATIONS' },
+    { t:'separator', v:'━'.repeat(52) },
+    { t:'info', v:'  FORMAL EDUCATION:' },
+    { t:'data', v:'  INSEEC International Business School — Bachelor (2012)' },
+    { t:'data', v:'  University Paris-Sud XI — DUT Commercialisation (2011)' },
+    { t:'separator', v:'' },
+    { t:'info', v:'  CERTIFICATIONS & COURSES:' },
+    { t:'data', v:'  ► Google Project Management (Coursera)' },
+    { t:'data', v:'  ► Finance & Quant Models — Univ. of Pennsylvania' },
+    { t:'data', v:'  ► Private Equity & VC — Bocconi University' },
+    { t:'data', v:'  ► Venture Deals — Kauffman Fellows / Techstars' },
+    { t:'data', v:'  ► Diversity VC Future VC 2020 Alumni' },
+    { t:'data', v:'  ► CodeFirst: Girls (HTML, CSS, Python)' },
+    { t:'data', v:'  ► Kaggle Python Courses' },
+    { t:'separator', v:'━'.repeat(52) },
+  ],
+
+  contact: [
+    { t:'title', v:'▌ ESTABLISHING SECURE CHANNEL...' },
+    { t:'separator', v:'' },
+    { t:'success', v:'  ✓ CONNECTION ENCRYPTED' },
+    { t:'separator', v:'' },
+    { t:'data', v:'  EMAIL    amandine@flachsconsulting.com' },
+    { t:'data', v:'  LINKEDIN linkedin.com/in/amandineflachs' },
+    { t:'data', v:'  TWITTER  @AmandineFlachs' },
+    { t:'data', v:'  BASE     London, UK' },
+    { t:'separator', v:'' },
+    { t:'system', v:'  Transmission window open. Make contact.' },
+  ],
+
+  help: [
+    { t:'title', v:'▌ COMMAND REFERENCE — FLACHS_OS' },
+    { t:'separator', v:'━'.repeat(52) },
+    { t:'info',  v:'  whoami       → Subject profile & overview' },
+    { t:'info',  v:'  ls           → List available directories' },
+    { t:'info',  v:'  skills       → Technical skill matrix' },
+    { t:'info',  v:'  experience   → Full employment log' },
+    { t:'info',  v:'  achievements → Competition wins & extras' },
+    { t:'info',  v:'  education    → Qualifications & certs' },
+    { t:'info',  v:'  contact      → Establish connection' },
+    { t:'info',  v:'  hack         → ???' },
+    { t:'info',  v:'  clear        → Wipe terminal' },
+    { t:'separator', v:'━'.repeat(52) },
+    { t:'system', v:'  HINT: Click the shortcut buttons below.' },
+  ],
+};
+
+// ─── MATRIX BG ──────────────────────────────────────────────────────────────
+(function() {
+  const el = document.getElementById('matrix-bg');
+  const chars = '01アイウエオカキクケコabcdefABCDEF<>{}[]';
+  let html = '';
+  for (let i = 0; i < 1800; i++) {
+    html += chars[Math.floor(Math.random() * chars.length)];
+    if (i % 60 === 59) html += '\n';
+  }
+  el.textContent = html;
+  setInterval(() => {
+    const arr = el.textContent.split('');
+    for (let i = 0; i < 8; i++) {
+      const idx = Math.floor(Math.random() * arr.length);
+      arr[idx] = chars[Math.floor(Math.random() * chars.length)];
+    }
+    el.textContent = arr.join('');
+  }, 80);
+})();
+
+// ─── CLOCK ──────────────────────────────────────────────────────────────────
+const startTime = Date.now();
+setInterval(() => {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toLocaleTimeString('en-GB', {hour12: false});
+  const secs = Math.floor((Date.now() - startTime) / 1000);
+  document.getElementById('uptime').textContent =
+    secs < 60 ? secs + 's' : Math.floor(secs/60) + 'm ' + (secs%60) + 's';
+}, 1000);
+
+// ─── TERMINAL ENGINE ────────────────────────────────────────────────────────
+const output = document.getElementById('output');
+const input  = document.getElementById('cmd-input');
+let history = [];
+let histIdx = -1;
+
+function print(text, cls='line', delay=0) {
+  return new Promise(resolve => {
+    setTimeout(() => {
+      const d = document.createElement('div');
+      d.className = 'line ' + cls;
+      d.textContent = text;
+      output.appendChild(d);
+      output.scrollTop = output.scrollHeight;
+      resolve();
+    }, delay);
+  });
+}
+
+async function printLines(lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    await print(l.v, l.t, i * 28);
+  }
+}
+
+function printProgress(label) {
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'line system';
+    wrap.textContent = '  ' + label + ' ';
+
+    const bar = document.createElement('div');
+    bar.className = 'progress-bar';
+    const fill = document.createElement('div');
+    fill.className = 'progress-fill';
+    fill.style.width = '0%';
+    bar.appendChild(fill);
+
+    output.appendChild(wrap);
+    output.appendChild(bar);
+
+    let w = 0;
+    const iv = setInterval(() => {
+      w += Math.random() * 18 + 5;
+      if (w >= 100) { w = 100; clearInterval(iv); setTimeout(resolve, 200); }
+      fill.style.width = w + '%';
+      output.scrollTop = output.scrollHeight;
+    }, 60);
+  });
+}
+
+async function run(cmd) {
+  cmd = cmd.trim().toLowerCase();
+  if (!cmd) return;
+
+  history.unshift(cmd);
+  histIdx = -1;
+
+  await print('guest@flachs:~$ ' + cmd, 'cmd-echo');
+
+  if (cmd === 'clear') {
+    output.innerHTML = '';
+    return;
+  }
+
+  if (cmd === 'hack') {
+    await printProgress('BYPASSING FIREWALL');
+    await printProgress('DECRYPTING IDENTITY MATRIX');
+    await printProgress('EXTRACTING ACHIEVEMENT LOG');
+    await print('', 'separator');
+    await print('  ACCESS GRANTED. Welcome, recruiter.', 'success');
+    await print('  You\'ve unlocked the FULL PROFILE. Try: achievements', 'info');
+    await print('', 'separator');
+    return;
+  }
+
+  if (data[cmd]) {
+    await printLines(data[cmd]);
+    return;
+  }
+
+  const suggestions = Object.keys(data).filter(k => k.startsWith(cmd[0]));
+  await print('  bash: ' + cmd + ': command not found', 'error');
+  if (suggestions.length) {
+    await print('  Did you mean: ' + suggestions.join(', ') + '?', 'system');
+  }
+  await print('  Type \'help\' for available commands.', 'system');
+}
+
+// ─── INPUT HANDLING ─────────────────────────────────────────────────────────
+input.addEventListener('keydown', async (e) => {
+  if (e.key === 'Enter') {
+    const cmd = input.value;
+    input.value = '';
+    await run(cmd);
+  }
+  if (e.key === 'ArrowUp') {
+    if (histIdx < history.length - 1) histIdx++;
+    input.value = history[histIdx] || '';
+    e.preventDefault();
+  }
+  if (e.key === 'ArrowDown') {
+    if (histIdx > 0) histIdx--;
+    else { histIdx = -1; input.value = ''; return; }
+    input.value = history[histIdx] || '';
+    e.preventDefault();
+  }
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const partial = input.value.toLowerCase();
+    const match = Object.keys(data).find(k => k.startsWith(partial));
+    if (match) input.value = match;
+  }
+});
+
+document.addEventListener('click', () => input.focus());
+
+// ─── BOOT SEQUENCE ──────────────────────────────────────────────────────────
+async function boot() {
+  input.disabled = true;
+
+  const bootLines = [
+    { t:'system', v:'FLACHS_OS v2026.02 — INITIALISING...' },
+    { t:'system', v:'Loading kernel modules........... [OK]' },
+    { t:'system', v:'Mounting experience filesystem... [OK]' },
+    { t:'system', v:'Verifying skill signatures....... [OK]' },
+    { t:'system', v:'Decrypting achievement vault..... [OK]' },
+    { t:'separator', v:'' },
+  ];
+
+  await printLines(bootLines);
+  await new Promise(r => setTimeout(r, 400));
+
+  const ascii = [
+    "  ███████╗██╗      █████╗  ██████╗██╗  ██╗███████╗",
+    "  ██╔════╝██║     ██╔══██╗██╔════╝██║  ██║██╔════╝",
+    "  █████╗  ██║     ███████║██║     ███████║███████╗",
+    "  ██╔══╝  ██║     ██╔══██║██║     ██╔══██║╚════██║",
+    "  ██║     ███████╗██║  ██║╚██████╗██║  ██║███████║",
+    "  ╚═╝     ╚══════╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝╚══════╝",
+  ];
+  for (const l of ascii) await print(l, 'title', 0);
+
+  await print('', 'separator');
+  await print('  AMANDINE FLACHS  //  INTERACTIVE PROFILE v2026', 'highlight');
+  await print('  Deep Tech Operator · AI Hackathon Champion · Builder', 'system');
+  await print('', 'separator');
+  await print('  ► Type  help  to see available commands', 'info');
+  await print('  ► Or click the shortcuts below ↓', 'info');
+  await print('', 'separator');
+
+  input.disabled = false;
+  input.focus();
+}
+
+boot();
+</script>
+</body>
+</html>
